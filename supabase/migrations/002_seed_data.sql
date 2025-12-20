@@ -36,7 +36,7 @@ VALUES (
   'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
   'Sutter Health - Fresno',
   'Sutter Health',
-  '1600 E Kashim Lane',
+  '1600 E Kashian Lane',
   'Fresno',
   'CA',
   '93435',

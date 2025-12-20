@@ -17,14 +17,14 @@ export default function RootLayout({
     <html lang="en">
       {/* Make body fill the screen and stack header over content */}
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen flex flex-col overflow-hidden`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen flex flex-col`}
       >
-        <header className="h-14 flex items-center px-4 border-b border-gray-100 bg-white">
-          <span className="font-semibold text-blue-600">HepFax</span>
+        <header className="h-14 shrink-0 flex items-center px-4 border-b border-gray-100 bg-white">
+          <a href="/" className="font-semibold text-blue-600 hover:text-blue-800">HepFax</a>
         </header>
 
         {/* Content fills the remaining height */}
-        <main className="flex-1 overflow-hidden">
+        <main className="flex-1 overflow-auto">
           {children}
         </main>
       </body>

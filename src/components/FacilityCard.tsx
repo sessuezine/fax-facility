@@ -1,0 +1,462 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { supabase } from "@/app/lib/supabaseClient";
+import { formatDistance } from "@/app/lib/utils";
+import type { FacilityDepartmentWithType, Contact } from "@/app/lib/database.types";
+import type { FacilityWithDistance } from "@/app/page";
+
+// Service code to display abbreviation mapping
+const SERVICE_ABBREVIATIONS: Record<string, string> = {
+  us: "US",
+  us_doppler: "US+D",
+  ct: "CT",
+  mri: "MRI",
+  xray: "X-Ray",
+  mammo: "Mammo",
+  pet: "PET",
+  lab: "Lab",
+  pathology: "Path",
+};
+
+type FacilityCardProps = {
+  facility: FacilityWithDistance;
+  isActive: boolean;
+  isExpanded: boolean;
+  onSelect: () => void;
+  onToggleExpand: () => void;
+  onClose?: () => void;
+  showBackButton?: boolean;
+};
+
+export default function FacilityCard({
+  facility,
+  isActive,
+  isExpanded,
+  onSelect,
+  onToggleExpand,
+  onClose,
+  showBackButton = false,
+}: FacilityCardProps) {
+  const [activeTab, setActiveTab] = useState("general");
+  const [departments, setDepartments] = useState<FacilityDepartmentWithType[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  // Fetch departments and contacts when expanded
+  useEffect(() => {
+    if (!isExpanded) return;
+
+    async function fetchDetails() {
+      setLoading(true);
+      try {
+        // Fetch departments with their types
+        const { data: deptData } = await supabase
+          .from("facility_departments")
+          .select(`
+            *,
+            department_type:department_types (*)
+          `)
+          .eq("facility_id", facility.id)
+          .order("department_type(sort_order)");
+
+        // Fetch contacts
+        const { data: contactData } = await supabase
+          .from("contacts")
+          .select("*")
+          .eq("facility_id", facility.id);
+
+        setDepartments(deptData || []);
+        setContacts(contactData || []);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchDetails();
+  }, [isExpanded, facility.id]);
+
+  const handleCardClick = () => {
+    onSelect();
+    onToggleExpand();
+  };
+
+  // Get contacts for a specific department
+  const getContactsForDepartment = (deptId: string) => {
+    return contacts.filter((c) => c.facility_department_id === deptId);
+  };
+
+  return (
+    <div
+      className={[
+        "rounded-xl bg-white transition-all duration-200",
+        "shadow-sm ring-1 ring-gray-100",
+        isActive ? "ring-2 ring-blue-600 shadow-md" : "hover:shadow-md hover:ring-gray-200",
+      ].join(" ")}
+    >
+      {/* Back button when in focus mode */}
+      {showBackButton && isExpanded && (
+        <button
+          onClick={onClose}
+          className="w-full flex items-center gap-2 px-4 py-3 text-sm text-blue-600 hover:bg-blue-50 border-b border-gray-100 transition-colors"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+          </svg>
+          Back to list
+        </button>
+      )}
+
+      {/* Card Header - Always visible */}
+      <div className="p-4">
+        <div 
+          className="cursor-pointer"
+          onClick={handleCardClick}
+        >
+          <div className="flex items-start justify-between">
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <span className="font-medium leading-tight">{facility.name}</span>
+                {facility.distance != null && (
+                  <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-purple-100 text-purple-700">
+                    {formatDistance(facility.distance)}
+                  </span>
+                )}
+              </div>
+              {facility.organization && (
+                <div className="text-xs text-blue-600 mt-0.5">{facility.organization}</div>
+              )}
+              <div className="mt-1 text-sm text-gray-600">
+                {[facility.address, facility.city, facility.state, facility.zip].filter(Boolean).join(", ")}
+              </div>
+            </div>
+            {!isExpanded && (
+              <div className="ml-2 text-gray-400">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Phone/Fax row with copy buttons - Phone left, Fax right */}
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          <CopyableBox label="Phone" text={facility.general_phone} />
+          <CopyableBox label="Fax" text={facility.general_fax} />
+        </div>
+
+        {/* Service badges - hide when expanded to reduce redundancy */}
+        {!isExpanded && facility.services && facility.services.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {facility.services.map((service) => (
+              <span
+                key={service.id}
+                className={[
+                  "px-2 py-0.5 text-xs font-medium rounded",
+                  service.category === "imaging"
+                    ? "bg-blue-50 text-blue-700"
+                    : "bg-green-50 text-green-700",
+                ].join(" ")}
+              >
+                {SERVICE_ABBREVIATIONS[service.code] || service.code.toUpperCase()}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Expanded Content */}
+      {isExpanded && (
+        <div className="border-t border-gray-100">
+          {/* Tabs */}
+          <div className="flex border-b border-gray-100 px-2 overflow-x-auto">
+            <button
+              onClick={() => setActiveTab("general")}
+              className={[
+                "px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors",
+                activeTab === "general"
+                  ? "border-blue-600 text-blue-600"
+                  : "border-transparent text-gray-500 hover:text-gray-700",
+              ].join(" ")}
+            >
+              General
+            </button>
+            {departments.map((dept) => (
+              <button
+                key={dept.id}
+                onClick={() => setActiveTab(dept.id)}
+                className={[
+                  "px-3 py-2 text-sm font-medium whitespace-nowrap border-b-2 transition-colors",
+                  activeTab === dept.id
+                    ? "border-blue-600 text-blue-600"
+                    : "border-transparent text-gray-500 hover:text-gray-700",
+                ].join(" ")}
+              >
+                {dept.department_type?.name?.replace(" Scheduling", " Sched").replace("Medical ", "Med ") || "Dept"}
+              </button>
+            ))}
+          </div>
+
+          {/* Tab Content */}
+          <div className="p-4">
+            {loading ? (
+              <div className="text-sm text-gray-500 text-center py-4">Loading...</div>
+            ) : activeTab === "general" ? (
+              <GeneralTab facility={facility} />
+            ) : (
+              <DepartmentTab
+                department={departments.find((d) => d.id === activeTab)!}
+                contacts={getContactsForDepartment(activeTab)}
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// General Tab Component
+function GeneralTab({ facility }: { facility: FacilityWithDistance }) {
+  return (
+    <div className="space-y-3 text-sm">
+      {facility.organization && (
+        <div>
+          <div className="text-gray-500 text-xs">Organization</div>
+          <div className="font-medium">{facility.organization}</div>
+        </div>
+      )}
+      
+      <div>
+        <div className="text-gray-500 text-xs">Address</div>
+        <div className="font-medium">
+          {facility.address}<br />
+          {facility.city}, {facility.state} {facility.zip}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <div className="text-gray-500 text-xs">General Phone</div>
+          <CopyableText text={facility.general_phone} />
+        </div>
+        <div>
+          <div className="text-gray-500 text-xs">General Fax</div>
+          <CopyableText text={facility.general_fax} />
+        </div>
+      </div>
+
+      {facility.hours && (
+        <div>
+          <div className="text-gray-500 text-xs">Hours</div>
+          <div className="font-medium">
+            {formatHours(facility.hours)}
+          </div>
+        </div>
+      )}
+
+      {facility.services && facility.services.length > 0 && (
+        <div>
+          <div className="text-gray-500 text-xs mb-1">Services Offered</div>
+          <div className="flex flex-wrap gap-1.5">
+            {facility.services.map((service) => (
+              <span
+                key={service.id}
+                className={[
+                  "px-2 py-0.5 text-xs font-medium rounded",
+                  service.category === "imaging"
+                    ? "bg-blue-50 text-blue-700"
+                    : "bg-green-50 text-green-700",
+                ].join(" ")}
+              >
+                {service.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {facility.notes && (
+        <div>
+          <div className="text-gray-500 text-xs">Notes</div>
+          <div className="text-gray-700">{facility.notes}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Department Tab Component
+function DepartmentTab({
+  department,
+  contacts,
+}: {
+  department: FacilityDepartmentWithType;
+  contacts: Contact[];
+}) {
+  if (!department) return null;
+
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <div className="text-gray-500 text-xs">Phone</div>
+          <CopyableText text={department.phone} />
+        </div>
+        <div>
+          <div className="text-gray-500 text-xs">Fax</div>
+          <CopyableText text={department.fax} />
+        </div>
+      </div>
+
+      {department.hours && (
+        <div>
+          <div className="text-gray-500 text-xs">Hours</div>
+          <div className="font-medium">{formatHours(department.hours)}</div>
+        </div>
+      )}
+
+      {department.notes && (
+        <div>
+          <div className="text-gray-500 text-xs">Notes</div>
+          <div className="text-gray-700">{department.notes}</div>
+        </div>
+      )}
+
+      {contacts.length > 0 && (
+        <div>
+          <div className="text-gray-500 text-xs mb-2">Contacts</div>
+          <div className="space-y-2">
+            {contacts.map((contact) => (
+              <div key={contact.id} className="bg-gray-50 rounded-lg p-3">
+                <div className="font-medium">{contact.name}</div>
+                {contact.role && (
+                  <div className="text-xs text-gray-500">{contact.role}</div>
+                )}
+                {contact.phone && (
+                  <div className="text-sm mt-1">📞 {contact.phone}</div>
+                )}
+                {contact.email && (
+                  <div className="text-sm">✉️ {contact.email}</div>
+                )}
+                {contact.notes && (
+                  <div className="text-xs text-gray-600 mt-1 italic">&ldquo;{contact.notes}&rdquo;</div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Copyable box component for collapsed view
+function CopyableBox({ label, text }: { label: string; text: string | null }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!text) return;
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div 
+      className={[
+        "rounded-lg bg-gray-50 px-3 py-2 flex items-center justify-between",
+        text ? "cursor-pointer hover:bg-gray-100 transition-colors" : "",
+      ].join(" ")}
+      onClick={handleCopy}
+      title={text ? "Click to copy" : undefined}
+    >
+      <div>
+        <div className="text-gray-500 text-xs">{label}</div>
+        <div className="font-medium">{text || "—"}</div>
+      </div>
+      {text && (
+        <div className="text-gray-400 ml-2">
+          {copied ? (
+            <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+          ) : (
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Copyable text component for expanded view
+function CopyableText({ text }: { text: string | null }) {
+  const [copied, setCopied] = useState(false);
+
+  if (!text) return <div className="font-medium text-gray-400">—</div>;
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="font-medium">{text}</span>
+      <button
+        onClick={handleCopy}
+        className="text-gray-400 hover:text-blue-600 transition-colors"
+        title="Copy to clipboard"
+      >
+        {copied ? (
+          <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+          </svg>
+        ) : (
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
+
+// Format hours helper
+function formatHours(hours: Record<string, { open: string; close: string } | null> | null): string {
+  if (!hours) return "—";
+  
+  const days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  const dayAbbr = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  
+  // Group consecutive days with same hours
+  const parts: string[] = [];
+  let i = 0;
+  
+  while (i < days.length) {
+    const dayHours = hours[days[i]];
+    if (!dayHours) {
+      i++;
+      continue;
+    }
+    
+    let j = i;
+    while (j < days.length && hours[days[j]]?.open === dayHours.open && hours[days[j]]?.close === dayHours.close) {
+      j++;
+    }
+    
+    const range = i === j - 1 ? dayAbbr[i] : `${dayAbbr[i]}-${dayAbbr[j - 1]}`;
+    parts.push(`${range} ${dayHours.open}-${dayHours.close}`);
+    i = j;
+  }
+  
+  return parts.join(", ") || "—";
+}
+

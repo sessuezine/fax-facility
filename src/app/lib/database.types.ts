@@ -278,3 +278,8 @@ export type FacilityDepartmentWithType = FacilityDepartment & {
   department_type: DepartmentType;
   contacts?: Contact[];
 };
+
+// Facility with services for list view
+export type FacilityWithServices = Facility & {
+  services: Pick<ServiceType, 'id' | 'name' | 'code' | 'category'>[];
+};
