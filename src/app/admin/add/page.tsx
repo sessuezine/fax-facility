@@ -7,6 +7,9 @@ import { supabase } from "@/app/lib/supabaseClient";
 import type { ServiceType, DepartmentType } from "@/app/lib/database.types";
 import FacilityAddressInput, { ParsedAddress } from "@/components/FacilityAddressInput";
 
+// Prevent static generation - this page requires runtime data
+export const dynamic = 'force-dynamic';
+
 const ADMIN_KEY = process.env.NEXT_PUBLIC_ADMIN_KEY;
 
 type ContactEntry = {
