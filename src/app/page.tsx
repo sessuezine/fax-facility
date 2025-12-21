@@ -2,6 +2,7 @@
 
 import Map from "@/components/Map";
 import FacilityList from "@/components/FacilityList";
+import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/app/lib/supabaseClient";
 import { calculateDistance } from "@/app/lib/utils";
@@ -182,6 +183,7 @@ export default function Home() {
   const handlePatientLocationSelect = (location: { address: string; lat: number; lng: number }) => {
     setPatientAddress(location.address);
     setPatientLocation({ lat: location.lat, lng: location.lng });
+    setSelectedId(null); // Clear facility selection so map centers on patient
   };
 
   // Handle clearing patient address
@@ -222,26 +224,28 @@ export default function Home() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-3.5rem)]">
-      <aside className="w-[480px] min-w-[480px] p-4 border-r border-gray-100 bg-white overflow-y-auto">
-        <FacilityList 
-          facilities={filteredFacilities} 
-          allFacilities={facilitiesWithDistance}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          onSearchSubmit={handleSearchSubmit}
-          onClearSearch={handleClearSearch}
-          patientAddress={patientAddress}
-          onPatientAddressChange={setPatientAddress}
-          onPatientLocationSelect={handlePatientLocationSelect}
-          onClearPatientAddress={handleClearPatientAddress}
-          onSelect={setSelectedId} 
-        />
-      </aside>
+    <GoogleMapsProvider>
+      <div className="flex h-[calc(100vh-3.5rem)]">
+        <aside className="w-[480px] min-w-[480px] p-4 border-r border-gray-100 bg-white overflow-y-auto">
+          <FacilityList 
+            facilities={filteredFacilities} 
+            allFacilities={facilitiesWithDistance}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onSearchSubmit={handleSearchSubmit}
+            onClearSearch={handleClearSearch}
+            patientAddress={patientAddress}
+            onPatientAddressChange={setPatientAddress}
+            onPatientLocationSelect={handlePatientLocationSelect}
+            onClearPatientAddress={handleClearPatientAddress}
+            onSelect={setSelectedId} 
+          />
+        </aside>
 
-      <section className="flex-1 h-full overflow-hidden">
-        <Map facilities={mapFacilities} selectedId={selectedId} />
-      </section>
-    </div>
+        <section className="flex-1 h-full overflow-hidden">
+          <Map facilities={mapFacilities} selectedId={selectedId} patientLocation={patientLocation} />
+        </section>
+      </div>
+    </GoogleMapsProvider>
   );
 }

@@ -45,7 +45,7 @@ export default function FacilityList({
     <div className="h-full flex flex-col">
       {/* Show header only when not in focus mode */}
       {!expandedId && (
-        <div className="sticky top-0 z-10 bg-white pb-4">
+        <div className="sticky -top-4 -mx-4 px-4 pt-4 z-10 bg-white pb-4">
           <h1 className="text-xl font-semibold mb-3">Find a Facility</h1>
           
           {/* Patient Address Input */}
@@ -103,6 +103,11 @@ export default function FacilityList({
             onToggleExpand={handleClose}
             onClose={handleClose}
             showBackButton={true}
+            onSelectRelated={(id) => {
+              setExpandedId(id);
+              setActiveId(id);
+              onSelect?.(id);
+            }}
           />
         </div>
       ) : (

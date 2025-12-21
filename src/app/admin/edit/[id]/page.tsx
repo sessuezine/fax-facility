@@ -2,11 +2,21 @@
 
 import { useState, useEffect, use } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { supabase } from "@/app/lib/supabaseClient";
-import type { ServiceType, DepartmentType } from "@/app/lib/database.types";
+import type { ServiceType, DepartmentType, Facility, FacilityService, FacilityDepartment } from "@/app/lib/database.types";
 import FacilityAddressInput, { ParsedAddress } from "@/components/FacilityAddressInput";
 
 const ADMIN_KEY = process.env.NEXT_PUBLIC_ADMIN_KEY;
+
+type ContactEntry = {
+  id?: string; // existing contact id
+  name: string;
+  role: string;
+  phone: string;
+  email: string;
+  notes: string;
+};
 
 type DepartmentEntry = {
   id?: string; // existing department id
@@ -14,6 +24,7 @@ type DepartmentEntry = {
   phone: string;
   fax: string;
   notes: string;
+  contacts: ContactEntry[];
 };
 
 type ServiceEntry = {
@@ -32,8 +43,10 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
   const [departmentTypes, setDepartmentTypes] = useState<DepartmentType[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [verifySuccess, setVerifySuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -49,8 +62,35 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
     lng: null as number | null,
     general_phone: "",
     general_fax: "",
+    website: "",
     notes: "",
   });
+  
+  // Hours state
+  const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
+  const [hours, setHours] = useState<Record<string, { open: string; close: string } | null>>({
+    monday: null,
+    tuesday: null,
+    wednesday: null,
+    thursday: null,
+    friday: null,
+    saturday: null,
+    sunday: null,
+  });
+  
+  const updateHours = (day: string, field: "open" | "close", value: string) => {
+    setHours(prev => ({
+      ...prev,
+      [day]: prev[day] ? { ...prev[day]!, [field]: value } : { open: "", close: "", [field]: value }
+    }));
+  };
+  
+  const toggleDayEnabled = (day: string) => {
+    setHours(prev => ({
+      ...prev,
+      [day]: prev[day] ? null : { open: "09:00", close: "17:00" }
+    }));
+  };
   const [selectedServices, setSelectedServices] = useState<ServiceEntry[]>([]);
   const [departments, setDepartments] = useState<DepartmentEntry[]>([]);
 
@@ -81,9 +121,10 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
           .from("facilities")
           .select("*")
           .eq("id", id)
-          .single();
+          .single() as { data: Facility | null; error: Error | null };
 
         if (facilityError) throw facilityError;
+        if (!facility) throw new Error("Facility not found");
 
         // Populate form
         setForm({
@@ -97,14 +138,20 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
           lng: facility.lng,
           general_phone: facility.general_phone || "",
           general_fax: facility.general_fax || "",
+          website: facility.website || "",
           notes: facility.notes || "",
         });
+        
+        // Populate hours
+        if (facility.hours && typeof facility.hours === 'object') {
+          setHours(facility.hours as Record<string, { open: string; close: string } | null>);
+        }
 
         // Fetch facility services
         const { data: facilityServices } = await supabase
           .from("facility_services")
           .select("service_type_id, notes")
-          .eq("facility_id", id);
+          .eq("facility_id", id) as { data: Pick<FacilityService, 'service_type_id' | 'notes'>[] | null };
 
         setSelectedServices(
           (facilityServices || []).map((fs) => ({
@@ -117,7 +164,13 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
         const { data: facilityDepts } = await supabase
           .from("facility_departments")
           .select("id, department_type_id, phone, fax, notes")
-          .eq("facility_id", id);
+          .eq("facility_id", id) as { data: Pick<FacilityDepartment, 'id' | 'department_type_id' | 'phone' | 'fax' | 'notes'>[] | null };
+
+        // Fetch contacts for all departments
+        const { data: allContacts } = await supabase
+          .from("contacts")
+          .select("id, facility_department_id, name, role, phone, email, notes")
+          .eq("facility_id", id) as { data: { id: string; facility_department_id: string | null; name: string | null; role: string | null; phone: string | null; email: string | null; notes: string | null; }[] | null };
 
         setDepartments(
           (facilityDepts || []).map((fd) => ({
@@ -126,6 +179,16 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
             phone: fd.phone || "",
             fax: fd.fax || "",
             notes: fd.notes || "",
+            contacts: (allContacts || [])
+              .filter(c => c.facility_department_id === fd.id)
+              .map(c => ({
+                id: c.id,
+                name: c.name || "",
+                role: c.role || "",
+                phone: c.phone || "",
+                email: c.email || "",
+                notes: c.notes || "",
+              })),
           }))
         );
       } catch (err) {
@@ -180,7 +243,7 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
     if (departments.some((d) => d.department_type_id === departmentTypeId)) return;
     setDepartments([
       ...departments,
-      { department_type_id: departmentTypeId, phone: "", fax: "", notes: "" },
+      { department_type_id: departmentTypeId, phone: "", fax: "", notes: "", contacts: [] },
     ]);
   };
 
@@ -188,7 +251,37 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
     setDepartments(departments.filter((d) => d.department_type_id !== departmentTypeId));
   };
 
-  const updateDepartment = (departmentTypeId: string, field: keyof DepartmentEntry, value: string) => {
+  // Contact management within departments
+  const addContact = (departmentTypeId: string) => {
+    setDepartments(departments.map(d =>
+      d.department_type_id === departmentTypeId
+        ? { ...d, contacts: [...d.contacts, { name: "", role: "", phone: "", email: "", notes: "" }] }
+        : d
+    ));
+  };
+
+  const removeContact = (departmentTypeId: string, contactIndex: number) => {
+    setDepartments(departments.map(d =>
+      d.department_type_id === departmentTypeId
+        ? { ...d, contacts: d.contacts.filter((_, i) => i !== contactIndex) }
+        : d
+    ));
+  };
+
+  const updateContact = (departmentTypeId: string, contactIndex: number, field: keyof ContactEntry, value: string) => {
+    setDepartments(departments.map(d =>
+      d.department_type_id === departmentTypeId
+        ? {
+            ...d,
+            contacts: d.contacts.map((c, i) =>
+              i === contactIndex ? { ...c, [field]: value } : c
+            )
+          }
+        : d
+    ));
+  };
+
+  const updateDepartment = (departmentTypeId: string, field: "phone" | "fax" | "notes", value: string) => {
     setDepartments(
       departments.map((d) =>
         d.department_type_id === departmentTypeId ? { ...d, [field]: value } : d
@@ -206,7 +299,7 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
     setError(null);
 
     try {
-      // Update facility
+      // Update facility (auto-update last_verified_at on save)
       const { error: facilityError } = await supabase
         .from("facilities")
         .update({
@@ -220,8 +313,11 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
           lng: form.lng,
           general_phone: form.general_phone || null,
           general_fax: form.general_fax || null,
+          website: form.website || null,
+          hours: Object.values(hours).some(h => h !== null) ? hours : null,
           notes: form.notes || null,
-        })
+          last_verified_at: new Date().toISOString(),
+        } as never)
         .eq("id", id);
 
       if (facilityError) throw facilityError;
@@ -236,26 +332,56 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
         }));
         const { error: servicesError } = await supabase
           .from("facility_services")
-          .insert(serviceInserts);
+          .insert(serviceInserts as never);
         if (servicesError) throw servicesError;
       }
 
-      // Delete and re-insert departments
+      // Delete existing contacts and departments (will re-insert)
+      await supabase.from("contacts").delete().eq("facility_id", id);
       await supabase.from("facility_departments").delete().eq("facility_id", id);
-      const deptInserts = departments
-        .filter((d) => d.phone || d.fax)
-        .map((dept) => ({
-          facility_id: id,
-          department_type_id: dept.department_type_id,
-          phone: dept.phone || null,
-          fax: dept.fax || null,
-          notes: dept.notes || null,
-        }));
-      if (deptInserts.length > 0) {
-        const { error: deptError } = await supabase
+
+      // Insert departments and their contacts
+      for (const dept of departments) {
+        // Only insert if has at least phone, fax, or contacts
+        if (!dept.phone && !dept.fax && dept.contacts.length === 0) continue;
+
+        // Insert department and get ID back
+        const { data: insertedDept, error: deptError } = await supabase
           .from("facility_departments")
-          .insert(deptInserts);
+          .insert({
+            facility_id: id,
+            department_type_id: dept.department_type_id,
+            phone: dept.phone || null,
+            fax: dept.fax || null,
+            notes: dept.notes || null,
+          } as never)
+          .select()
+          .single() as { data: { id: string } | null; error: Error | null };
+
         if (deptError) throw deptError;
+
+        // Insert contacts for this department
+        if (insertedDept && dept.contacts.length > 0) {
+          const contactInserts = dept.contacts
+            .filter(c => c.name) // Only insert contacts with a name
+            .map(c => ({
+              facility_id: id,
+              facility_department_id: insertedDept.id,
+              name: c.name,
+              role: c.role || null,
+              phone: c.phone || null,
+              email: c.email || null,
+              notes: c.notes || null,
+            }));
+
+          if (contactInserts.length > 0) {
+            const { error: contactError } = await supabase
+              .from("contacts")
+              .insert(contactInserts as never);
+
+            if (contactError) throw contactError;
+          }
+        }
       }
 
       setSuccess(true);
@@ -266,6 +392,29 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
       setError(err instanceof Error ? err.message : "Failed to update facility");
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Mark facility as verified without making changes
+  const handleVerify = async () => {
+    setVerifying(true);
+    setError(null);
+    setVerifySuccess(false);
+
+    try {
+      const { error } = await supabase
+        .from("facilities")
+        .update({ last_verified_at: new Date().toISOString() } as never)
+        .eq("id", id);
+
+      if (error) throw error;
+
+      setVerifySuccess(true);
+      setTimeout(() => setVerifySuccess(false), 2000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to verify facility");
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -327,22 +476,23 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-2xl mx-auto px-4">
-        <div className="mb-6 flex items-center justify-between">
-          <button
-            onClick={() => router.push("/")}
-            className="text-blue-600 hover:text-blue-800 text-sm flex items-center gap-1"
-          >
-            👈 Back to Home
-          </button>
-          <button
-            onClick={() => setShowDeleteConfirm(true)}
-            className="text-red-600 hover:text-red-800 text-sm"
-          >
-            Delete Facility
-          </button>
-        </div>
+    <GoogleMapsProvider>
+      <div className="min-h-screen bg-gray-50 py-8">
+        <div className="max-w-2xl mx-auto px-4">
+          <div className="mb-6 flex items-center justify-between">
+            <button
+              onClick={() => router.push("/")}
+              className="text-blue-600 hover:text-blue-800 text-sm flex items-center gap-1"
+            >
+              👈 Back to Home
+            </button>
+            <button
+              onClick={() => setShowDeleteConfirm(true)}
+              className="text-red-600 hover:text-red-800 text-sm"
+            >
+              Delete Facility
+            </button>
+          </div>
 
         {/* Delete Confirmation Modal */}
         {showDeleteConfirm && (
@@ -502,6 +652,18 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
                   />
                 </div>
               </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Website</label>
+                <input
+                  type="url"
+                  name="website"
+                  value={form.website}
+                  onChange={handleChange}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                  placeholder="e.g., https://www.hospital.com"
+                />
+              </div>
             </div>
 
             {/* Services */}
@@ -658,10 +820,142 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
                           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
                         />
                       </div>
+
+                      {/* Contacts for this department */}
+                      <div className="mt-4 pt-4 border-t border-gray-200">
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="block text-sm font-medium text-gray-700">Contacts</label>
+                          <button
+                            type="button"
+                            onClick={() => addContact(dept.department_type_id)}
+                            className="text-blue-600 hover:text-blue-700 text-sm cursor-pointer"
+                          >
+                            + Add Contact
+                          </button>
+                        </div>
+
+                        {dept.contacts.length === 0 ? (
+                          <p className="text-sm text-gray-500 italic">No contacts added</p>
+                        ) : (
+                          <div className="space-y-3">
+                            {dept.contacts.map((contact, contactIdx) => (
+                              <div key={contactIdx} className="p-3 bg-white rounded border border-gray-200">
+                                <div className="flex justify-between items-start mb-2">
+                                  <span className="text-xs font-medium text-gray-500">Contact {contactIdx + 1}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeContact(dept.department_type_id, contactIdx)}
+                                    className="text-red-500 hover:text-red-700 text-xs cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Name *</label>
+                                    <input
+                                      type="text"
+                                      value={contact.name}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "name", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., Maria Garcia"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Role</label>
+                                    <input
+                                      type="text"
+                                      value={contact.role}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "role", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., Coordinator"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Phone</label>
+                                    <input
+                                      type="tel"
+                                      value={contact.phone}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "phone", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., 650-555-1234"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Email</label>
+                                    <input
+                                      type="email"
+                                      value={contact.email}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "email", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., maria@example.com"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="mt-2">
+                                  <label className="block text-xs text-gray-500 mb-1">Notes</label>
+                                  <input
+                                    type="text"
+                                    value={contact.notes}
+                                    onChange={(e) => updateContact(dept.department_type_id, contactIdx, "notes", e.target.value)}
+                                    className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                    placeholder="e.g., Best contact for urgent requests"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Hours */}
+            <div className="space-y-4">
+              <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Hours of Operation</h2>
+              <p className="text-sm text-gray-500">Click a day to enable/disable, then set hours</p>
+              
+              <div className="space-y-2">
+                {DAYS.map((day) => (
+                  <div key={day} className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleDayEnabled(day)}
+                      className={[
+                        "w-24 py-1.5 px-3 rounded-lg text-sm font-medium transition-colors cursor-pointer",
+                        hours[day]
+                          ? "bg-blue-600 text-white"
+                          : "bg-gray-100 text-gray-500",
+                      ].join(" ")}
+                    >
+                      {day.charAt(0).toUpperCase() + day.slice(1, 3)}
+                    </button>
+                    {hours[day] && (
+                      <>
+                        <input
+                          type="time"
+                          value={hours[day]?.open || ""}
+                          onChange={(e) => updateHours(day, "open", e.target.value)}
+                          className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                        />
+                        <span className="text-gray-400">to</span>
+                        <input
+                          type="time"
+                          value={hours[day]?.close || ""}
+                          onChange={(e) => updateHours(day, "close", e.target.value)}
+                          className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                        />
+                      </>
+                    )}
+                    {!hours[day] && (
+                      <span className="text-sm text-gray-400">Closed</span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* Notes */}
@@ -678,6 +972,23 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
 
             {/* Submit */}
             <div className="pt-4">
+              {/* Mark as Verified button - for confirming info without changes */}
+              <button
+                type="button"
+                onClick={handleVerify}
+                disabled={verifying}
+                className={[
+                  "w-full py-3 px-4 rounded-lg font-medium transition-colors border-2",
+                  verifying
+                    ? "bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed"
+                    : verifySuccess
+                    ? "bg-green-50 text-green-700 border-green-500"
+                    : "bg-white text-green-600 border-green-500 hover:bg-green-50",
+                ].join(" ")}
+              >
+                {verifying ? "Verifying..." : verifySuccess ? "✓ Verified!" : "Mark as Verified"}
+              </button>
+
               <button
                 type="submit"
                 disabled={saving || !form.name}
@@ -695,6 +1006,7 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
         </div>
       </div>
     </div>
+    </GoogleMapsProvider>
   );
 }
 

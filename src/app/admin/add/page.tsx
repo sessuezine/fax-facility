@@ -2,17 +2,27 @@
 
 import { useState, useEffect } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { supabase } from "@/app/lib/supabaseClient";
 import type { ServiceType, DepartmentType } from "@/app/lib/database.types";
 import FacilityAddressInput, { ParsedAddress } from "@/components/FacilityAddressInput";
 
 const ADMIN_KEY = process.env.NEXT_PUBLIC_ADMIN_KEY;
 
+type ContactEntry = {
+  name: string;
+  role: string;
+  phone: string;
+  email: string;
+  notes: string;
+};
+
 type DepartmentEntry = {
   department_type_id: string;
   phone: string;
   fax: string;
   notes: string;
+  contacts: ContactEntry[];
 };
 
 export default function AddFacilityPage() {
@@ -39,10 +49,37 @@ export default function AddFacilityPage() {
     lng: null as number | null,
     general_phone: "",
     general_fax: "",
+    website: "",
     notes: "",
   });
   const [selectedServices, setSelectedServices] = useState<{ service_type_id: string; notes: string }[]>([]);
   const [departments, setDepartments] = useState<DepartmentEntry[]>([]);
+  
+  // Hours state
+  const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
+  const [hours, setHours] = useState<Record<string, { open: string; close: string } | null>>({
+    monday: null,
+    tuesday: null,
+    wednesday: null,
+    thursday: null,
+    friday: null,
+    saturday: null,
+    sunday: null,
+  });
+  
+  const updateHours = (day: string, field: "open" | "close", value: string) => {
+    setHours(prev => ({
+      ...prev,
+      [day]: prev[day] ? { ...prev[day]!, [field]: value } : { open: "", close: "", [field]: value }
+    }));
+  };
+  
+  const toggleDayEnabled = (day: string) => {
+    setHours(prev => ({
+      ...prev,
+      [day]: prev[day] ? null : { open: "09:00", close: "17:00" }
+    }));
+  };
 
   // Check authorization
   useEffect(() => {
@@ -113,7 +150,7 @@ export default function AddFacilityPage() {
     
     setDepartments([
       ...departments,
-      { department_type_id: departmentTypeId, phone: "", fax: "", notes: "" }
+      { department_type_id: departmentTypeId, phone: "", fax: "", notes: "", contacts: [] }
     ]);
   };
 
@@ -121,7 +158,7 @@ export default function AddFacilityPage() {
     setDepartments(departments.filter(d => d.department_type_id !== departmentTypeId));
   };
 
-  const updateDepartment = (departmentTypeId: string, field: keyof DepartmentEntry, value: string) => {
+  const updateDepartment = (departmentTypeId: string, field: "phone" | "fax" | "notes", value: string) => {
     setDepartments(departments.map(d => 
       d.department_type_id === departmentTypeId 
         ? { ...d, [field]: value }
@@ -131,6 +168,36 @@ export default function AddFacilityPage() {
 
   const getDepartmentTypeName = (id: string) => {
     return departmentTypes.find(dt => dt.id === id)?.name || "Unknown";
+  };
+
+  // Contact management within departments
+  const addContact = (departmentTypeId: string) => {
+    setDepartments(departments.map(d =>
+      d.department_type_id === departmentTypeId
+        ? { ...d, contacts: [...d.contacts, { name: "", role: "", phone: "", email: "", notes: "" }] }
+        : d
+    ));
+  };
+
+  const removeContact = (departmentTypeId: string, contactIndex: number) => {
+    setDepartments(departments.map(d =>
+      d.department_type_id === departmentTypeId
+        ? { ...d, contacts: d.contacts.filter((_, i) => i !== contactIndex) }
+        : d
+    ));
+  };
+
+  const updateContact = (departmentTypeId: string, contactIndex: number, field: keyof ContactEntry, value: string) => {
+    setDepartments(departments.map(d =>
+      d.department_type_id === departmentTypeId
+        ? {
+            ...d,
+            contacts: d.contacts.map((c, i) =>
+              i === contactIndex ? { ...c, [field]: value } : c
+            )
+          }
+        : d
+    ));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -153,6 +220,8 @@ export default function AddFacilityPage() {
           lng: form.lng,
           general_phone: form.general_phone || null,
           general_fax: form.general_fax || null,
+          website: form.website || null,
+          hours: Object.values(hours).some(h => h !== null) ? hours : null,
           notes: form.notes || null,
         })
         .select()
@@ -177,22 +246,47 @@ export default function AddFacilityPage() {
 
       // Insert departments if any added
       if (departments.length > 0 && facility) {
-        const deptInserts = departments
-          .filter(d => d.phone || d.fax) // Only insert if has at least phone or fax
-          .map((dept) => ({
-            facility_id: facility.id,
-            department_type_id: dept.department_type_id,
-            phone: dept.phone || null,
-            fax: dept.fax || null,
-            notes: dept.notes || null,
-          }));
+        for (const dept of departments) {
+          // Only insert if has at least phone, fax, or contacts
+          if (!dept.phone && !dept.fax && dept.contacts.length === 0) continue;
 
-        if (deptInserts.length > 0) {
-          const { error: deptError } = await supabase
+          // Insert department and get ID back
+          const { data: insertedDept, error: deptError } = await supabase
             .from("facility_departments")
-            .insert(deptInserts);
+            .insert({
+              facility_id: facility.id,
+              department_type_id: dept.department_type_id,
+              phone: dept.phone || null,
+              fax: dept.fax || null,
+              notes: dept.notes || null,
+            })
+            .select()
+            .single();
 
           if (deptError) throw deptError;
+
+          // Insert contacts for this department
+          if (insertedDept && dept.contacts.length > 0) {
+            const contactInserts = dept.contacts
+              .filter(c => c.name) // Only insert contacts with a name
+              .map(c => ({
+                facility_id: facility.id,
+                facility_department_id: insertedDept.id,
+                name: c.name,
+                role: c.role || null,
+                phone: c.phone || null,
+                email: c.email || null,
+                notes: c.notes || null,
+              }));
+
+            if (contactInserts.length > 0) {
+              const { error: contactError } = await supabase
+                .from("contacts")
+                .insert(contactInserts);
+
+              if (contactError) throw contactError;
+            }
+          }
         }
       }
 
@@ -209,10 +303,20 @@ export default function AddFacilityPage() {
         lng: null,
         general_phone: "",
         general_fax: "",
+        website: "",
         notes: "",
       });
       setSelectedServices([]);
       setDepartments([]);
+      setHours({
+        monday: null,
+        tuesday: null,
+        wednesday: null,
+        thursday: null,
+        friday: null,
+        saturday: null,
+        sunday: null,
+      });
 
       // Redirect after 2 seconds
       setTimeout(() => {
@@ -252,19 +356,20 @@ export default function AddFacilityPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 py-8">
-      <div className="max-w-2xl mx-auto px-4">
-        <div className="mb-6">
-          <button
-            onClick={() => router.push("/")}
-            className="text-blue-600 hover:text-blue-800 text-sm flex items-center gap-1"
-          >
-            👈 Back to Home
-          </button>
-        </div>
+    <GoogleMapsProvider>
+      <div className="min-h-screen bg-gray-50 py-8">
+        <div className="max-w-2xl mx-auto px-4">
+          <div className="mb-6">
+            <button
+              onClick={() => router.push("/")}
+              className="text-blue-600 hover:text-blue-800 text-sm flex items-center gap-1"
+            >
+              👈 Back to Home
+            </button>
+          </div>
 
-        <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-100 p-6">
-          <h1 className="text-2xl font-bold text-gray-900 mb-6">Add New Facility</h1>
+          <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-100 p-6">
+            <h1 className="text-2xl font-bold text-gray-900 mb-6">Add New Facility</h1>
 
           {error && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
@@ -413,6 +518,20 @@ export default function AddFacilityPage() {
                     placeholder="e.g., 650-555-1235"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Website
+                </label>
+                <input
+                  type="url"
+                  name="website"
+                  value={form.website}
+                  onChange={handleChange}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                  placeholder="e.g., https://www.hospital.com"
+                />
               </div>
             </div>
 
@@ -565,10 +684,142 @@ export default function AddFacilityPage() {
                           placeholder="e.g., Ask for Maria, usually quick responses"
                         />
                       </div>
+
+                      {/* Contacts for this department */}
+                      <div className="mt-4 pt-4 border-t border-gray-200">
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="block text-sm font-medium text-gray-700">Contacts</label>
+                          <button
+                            type="button"
+                            onClick={() => addContact(dept.department_type_id)}
+                            className="text-blue-600 hover:text-blue-700 text-sm cursor-pointer"
+                          >
+                            + Add Contact
+                          </button>
+                        </div>
+
+                        {dept.contacts.length === 0 ? (
+                          <p className="text-sm text-gray-500 italic">No contacts added</p>
+                        ) : (
+                          <div className="space-y-3">
+                            {dept.contacts.map((contact, contactIdx) => (
+                              <div key={contactIdx} className="p-3 bg-white rounded border border-gray-200">
+                                <div className="flex justify-between items-start mb-2">
+                                  <span className="text-xs font-medium text-gray-500">Contact {contactIdx + 1}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeContact(dept.department_type_id, contactIdx)}
+                                    className="text-red-500 hover:text-red-700 text-xs cursor-pointer"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Name *</label>
+                                    <input
+                                      type="text"
+                                      value={contact.name}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "name", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., Maria Garcia"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Role</label>
+                                    <input
+                                      type="text"
+                                      value={contact.role}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "role", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., Coordinator"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Phone</label>
+                                    <input
+                                      type="tel"
+                                      value={contact.phone}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "phone", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., 650-555-1234"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-gray-500 mb-1">Email</label>
+                                    <input
+                                      type="email"
+                                      value={contact.email}
+                                      onChange={(e) => updateContact(dept.department_type_id, contactIdx, "email", e.target.value)}
+                                      className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                      placeholder="e.g., maria@example.com"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="mt-2">
+                                  <label className="block text-xs text-gray-500 mb-1">Notes</label>
+                                  <input
+                                    type="text"
+                                    value={contact.notes}
+                                    onChange={(e) => updateContact(dept.department_type_id, contactIdx, "notes", e.target.value)}
+                                    className="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                                    placeholder="e.g., Best contact for urgent requests"
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Hours */}
+            <div className="space-y-4">
+              <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Hours of Operation</h2>
+              <p className="text-sm text-gray-500">Click a day to enable/disable, then set hours</p>
+              
+              <div className="space-y-2">
+                {DAYS.map((day) => (
+                  <div key={day} className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleDayEnabled(day)}
+                      className={[
+                        "w-24 py-1.5 px-3 rounded-lg text-sm font-medium transition-colors cursor-pointer",
+                        hours[day]
+                          ? "bg-blue-600 text-white"
+                          : "bg-gray-100 text-gray-500",
+                      ].join(" ")}
+                    >
+                      {day.charAt(0).toUpperCase() + day.slice(1, 3)}
+                    </button>
+                    {hours[day] && (
+                      <>
+                        <input
+                          type="time"
+                          value={hours[day]?.open || ""}
+                          onChange={(e) => updateHours(day, "open", e.target.value)}
+                          className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                        />
+                        <span className="text-gray-400">to</span>
+                        <input
+                          type="time"
+                          value={hours[day]?.close || ""}
+                          onChange={(e) => updateHours(day, "close", e.target.value)}
+                          className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                        />
+                      </>
+                    )}
+                    {!hours[day] && (
+                      <span className="text-sm text-gray-400">Closed</span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
 
             {/* Notes */}
@@ -604,6 +855,7 @@ export default function AddFacilityPage() {
         </div>
       </div>
     </div>
+    </GoogleMapsProvider>
   );
 }
 

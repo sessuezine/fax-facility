@@ -85,8 +85,10 @@ export type Database = {
           lng: number | null;
           general_phone: string | null;
           general_fax: string | null;
+          website: string | null;
           hours: HoursSchedule;
           notes: string | null;
+          last_verified_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -102,8 +104,10 @@ export type Database = {
           lng?: number | null;
           general_phone?: string | null;
           general_fax?: string | null;
+          website?: string | null;
           hours?: HoursSchedule;
           notes?: string | null;
+          last_verified_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -119,8 +123,10 @@ export type Database = {
           lng?: number | null;
           general_phone?: string | null;
           general_fax?: string | null;
+          website?: string | null;
           hours?: HoursSchedule;
           notes?: string | null;
+          last_verified_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

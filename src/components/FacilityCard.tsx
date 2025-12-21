@@ -19,6 +19,16 @@ const SERVICE_ABBREVIATIONS: Record<string, string> = {
   pathology: "Path",
 };
 
+// Format verification date as "12/20/25"
+function formatVerifiedDate(lastVerifiedAt: string | null): string | null {
+  if (!lastVerifiedAt) return null;
+  const date = new Date(lastVerifiedAt);
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const year = date.getFullYear().toString().slice(-2);
+  return `${month}/${day}/${year}`;
+}
+
 type FacilityCardProps = {
   facility: FacilityWithDistance;
   isActive: boolean;
@@ -27,6 +37,7 @@ type FacilityCardProps = {
   onToggleExpand: () => void;
   onClose?: () => void;
   showBackButton?: boolean;
+  onSelectRelated?: (id: string) => void;
 };
 
 export default function FacilityCard({
@@ -37,6 +48,7 @@ export default function FacilityCard({
   onToggleExpand,
   onClose,
   showBackButton = false,
+  onSelectRelated,
 }: FacilityCardProps) {
   const [activeTab, setActiveTab] = useState("general");
   const [departments, setDepartments] = useState<FacilityDepartmentWithType[]>([]);
@@ -152,7 +164,7 @@ export default function FacilityCard({
                 <div className="text-xs text-blue-600 mt-0.5">{facility.organization}</div>
               )}
               <div className="mt-1 text-sm text-gray-600">
-                {[facility.address, facility.city, facility.state, facility.zip].filter(Boolean).join(", ")}
+                {[facility.address, facility.city, facility.state, facility.zip].filter(Boolean).join(", ").trim()}
               </div>
             </div>
             {!isExpanded && (
@@ -165,7 +177,7 @@ export default function FacilityCard({
           </div>
         </div>
 
-        {/* Phone/Fax row with copy buttons - Phone left, Fax right */}
+        {/* Phone/Fax row with copy buttons */}
         <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
           <CopyableBox label="Phone" text={facility.general_phone} />
           <CopyableBox label="Fax" text={facility.general_fax} />
@@ -174,7 +186,16 @@ export default function FacilityCard({
         {/* Service badges - hide when expanded to reduce redundancy */}
         {!isExpanded && facility.services && facility.services.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {facility.services.map((service) => (
+            {[...facility.services]
+              .sort((a, b) => {
+                // Imaging first, then other categories
+                if (a.category !== b.category) {
+                  return a.category === "imaging" ? -1 : 1;
+                }
+                // Then alphabetically by name
+                return a.name.localeCompare(b.name);
+              })
+              .map((service) => (
               <span
                 key={service.id}
                 className={[
@@ -228,7 +249,7 @@ export default function FacilityCard({
             {loading ? (
               <div className="text-sm text-gray-500 text-center py-4">Loading...</div>
             ) : activeTab === "general" ? (
-              <GeneralTab facility={facility} relatedFacilities={relatedFacilities} />
+              <GeneralTab facility={facility} relatedFacilities={relatedFacilities} onSelectRelated={onSelectRelated} />
             ) : (
               <DepartmentTab
                 department={departments.find((d) => d.id === activeTab)!}
@@ -245,10 +266,12 @@ export default function FacilityCard({
 // General Tab Component
 function GeneralTab({ 
   facility, 
-  relatedFacilities 
+  relatedFacilities,
+  onSelectRelated,
 }: { 
   facility: FacilityWithDistance;
   relatedFacilities: { id: string; name: string; city: string | null }[];
+  onSelectRelated?: (id: string) => void;
 }) {
   return (
     <div className="space-y-3 text-sm">
@@ -278,12 +301,24 @@ function GeneralTab({
         </div>
       </div>
 
+      {facility.website && (
+        <div>
+          <div className="text-gray-500 text-xs">Website</div>
+          <a
+            href={facility.website}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+          >
+            {facility.website.replace(/^https?:\/\//, '')}
+          </a>
+        </div>
+      )}
+
       {facility.hours && (
         <div>
-          <div className="text-gray-500 text-xs">Hours</div>
-          <div className="font-medium">
-            {formatHours(facility.hours)}
-          </div>
+          <div className="text-gray-500 text-xs mb-1">Hours</div>
+          <HoursDisplay hours={facility.hours} />
         </div>
       )}
 
@@ -291,7 +326,14 @@ function GeneralTab({
         <div>
           <div className="text-gray-500 text-xs mb-1">Services Offered</div>
           <div className="flex flex-wrap gap-1.5">
-            {facility.services.map((service) => (
+            {[...facility.services]
+              .sort((a, b) => {
+                if (a.category !== b.category) {
+                  return a.category === "imaging" ? -1 : 1;
+                }
+                return a.name.localeCompare(b.name);
+              })
+              .map((service) => (
               <span
                 key={service.id}
                 className={[
@@ -333,17 +375,27 @@ function GeneralTab({
           </div>
           <div className="space-y-1">
             {relatedFacilities.map((related) => (
-              <div 
+              <button 
                 key={related.id}
-                className="text-sm text-blue-600 hover:text-blue-800"
+                onClick={() => onSelectRelated?.(related.id)}
+                className="text-sm text-blue-600 hover:text-blue-800 cursor-pointer block text-left"
               >
                 {related.name}
                 {related.city && (
                   <span className="text-gray-500 text-xs ml-1">({related.city})</span>
                 )}
-              </div>
+              </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Last Verified */}
+      {facility.last_verified_at && (
+        <div className="pt-2 border-t border-gray-100">
+          <span className="text-gray-400 text-xs">
+            Last verified {formatVerifiedDate(facility.last_verified_at)}
+          </span>
         </div>
       )}
     </div>
@@ -376,7 +428,7 @@ function DepartmentTab({
       {department.hours && (
         <div>
           <div className="text-gray-500 text-xs">Hours</div>
-          <div className="font-medium">{formatHours(department.hours)}</div>
+          <div className="font-medium">{formatHoursSimple(department.hours)}</div>
         </div>
       )}
 
@@ -430,7 +482,7 @@ function CopyableBox({ label, text }: { label: string; text: string | null }) {
   return (
     <div 
       className={[
-        "rounded-lg bg-gray-50 px-3 py-2 flex items-center justify-between",
+        "rounded-lg bg-gray-50 pl-4 pr-3 py-2 flex items-center justify-between",
         text ? "cursor-pointer hover:bg-gray-100 transition-colors" : "",
       ].join(" ")}
       onClick={handleCopy}
@@ -492,14 +544,69 @@ function CopyableText({ text }: { text: string | null }) {
   );
 }
 
-// Format hours helper
-function formatHours(hours: Record<string, { open: string; close: string } | null> | null): string {
+// Hours display component
+function HoursDisplay({ hours }: { hours: Record<string, { open: string; close: string } | null> | null }) {
+  if (!hours) return <span className="text-gray-400">—</span>;
+  
+  const days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  const dayAbbr = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  
+  // Group consecutive days with same hours (including closed days)
+  type HoursGroup = { days: string; hours: { open: string; close: string } | null };
+  const groups: HoursGroup[] = [];
+  let i = 0;
+  
+  while (i < days.length) {
+    const dayHours = hours[days[i]] || null;
+    let j = i;
+    
+    // Find consecutive days with same hours (or same closed status)
+    while (j < days.length) {
+      const nextHours = hours[days[j]] || null;
+      if (dayHours === null && nextHours === null) {
+        j++;
+      } else if (dayHours && nextHours && dayHours.open === nextHours.open && dayHours.close === nextHours.close) {
+        j++;
+      } else {
+        break;
+      }
+    }
+    
+    const range = i === j - 1 ? dayAbbr[i] : `${dayAbbr[i]}-${dayAbbr[j - 1]}`;
+    groups.push({ days: range, hours: dayHours });
+    i = j;
+  }
+  
+  return (
+    <div className="space-y-0.5">
+      {groups.map((group, idx) => (
+        <div key={idx} className="flex items-center gap-2 text-sm">
+          <span className={[
+            "w-16 font-medium",
+            group.hours ? "text-gray-900" : "text-red-500"
+          ].join(" ")}>
+            {group.days}
+          </span>
+          {group.hours ? (
+            <span className="text-gray-600">
+              {group.hours.open} – {group.hours.close}
+            </span>
+          ) : (
+            <span className="text-red-400">Closed</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Simple format for inline display (department tabs)
+function formatHoursSimple(hours: Record<string, { open: string; close: string } | null> | null): string {
   if (!hours) return "—";
   
   const days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
   const dayAbbr = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   
-  // Group consecutive days with same hours
   const parts: string[] = [];
   let i = 0;
   
