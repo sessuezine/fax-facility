@@ -28,6 +28,38 @@ export default function Home() {
   useEffect(() => {
     async function fetchFacilities() {
       try {
+        // Type the raw Supabase response
+        type RawFacilityService = {
+          notes: string | null;
+          service_type: {
+            id: string;
+            name: string;
+            code: string;
+            category: string;
+          };
+        };
+
+        type RawFacility = {
+          id: string;
+          name: string;
+          organization: string | null;
+          address: string | null;
+          city: string | null;
+          state: string | null;
+          zip: string | null;
+          lat: number | null;
+          lng: number | null;
+          general_phone: string | null;
+          general_fax: string | null;
+          website: string | null;
+          hours: any;
+          notes: string | null;
+          last_verified_at: string | null;
+          created_at: string;
+          updated_at: string;
+          facility_services: RawFacilityService[] | null;
+        };
+
         const { data, error } = await supabase
           .from("facilities")
           .select(`
@@ -42,17 +74,40 @@ export default function Home() {
               )
             )
           `)
-          .order("name");
+          .order("name") as { data: RawFacility[] | null; error: Error | null };
 
         if (error) throw error;
+        if (!data) {
+          setFacilities([]);
+          return;
+        }
 
         // Transform the data to flatten services with notes
-        const facilitiesWithServices = (data || []).map((f: any) => ({
-          ...f,
-          services: f.facility_services?.map((fs: { notes: string | null; service_type: { id: string; name: string; code: string; category: string } }) => ({
-            ...fs.service_type,
+        const facilitiesWithServices: FacilityWithServices[] = data.map((f) => ({
+          id: f.id,
+          name: f.name,
+          organization: f.organization,
+          address: f.address,
+          city: f.city,
+          state: f.state,
+          zip: f.zip,
+          lat: f.lat,
+          lng: f.lng,
+          general_phone: f.general_phone,
+          general_fax: f.general_fax,
+          website: f.website,
+          hours: f.hours,
+          notes: f.notes,
+          last_verified_at: f.last_verified_at,
+          created_at: f.created_at,
+          updated_at: f.updated_at,
+          services: (f.facility_services || []).map((fs) => ({
+            id: fs.service_type.id,
+            name: fs.service_type.name,
+            code: fs.service_type.code,
+            category: fs.service_type.category,
             notes: fs.notes,
-          })) || [],
+          })),
         }));
 
         setFacilities(facilitiesWithServices);
