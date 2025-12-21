@@ -47,7 +47,7 @@ export default function Home() {
         if (error) throw error;
 
         // Transform the data to flatten services with notes
-        const facilitiesWithServices = (data || []).map((f) => ({
+        const facilitiesWithServices = (data || []).map((f: any) => ({
           ...f,
           services: f.facility_services?.map((fs: { notes: string | null; service_type: { id: string; name: string; code: string; category: string } }) => ({
             ...fs.service_type,
