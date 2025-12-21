@@ -32,6 +32,7 @@ export default function Home() {
           .select(`
             *,
             facility_services (
+              notes,
               service_type:service_types (
                 id,
                 name,
@@ -44,10 +45,13 @@ export default function Home() {
 
         if (error) throw error;
 
-        // Transform the data to flatten services
+        // Transform the data to flatten services with notes
         const facilitiesWithServices = (data || []).map((f) => ({
           ...f,
-          services: f.facility_services?.map((fs: { service_type: { id: string; name: string; code: string; category: string } }) => fs.service_type) || [],
+          services: f.facility_services?.map((fs: { notes: string | null; service_type: { id: string; name: string; code: string; category: string } }) => ({
+            ...fs.service_type,
+            notes: fs.notes,
+          })) || [],
         }));
 
         setFacilities(facilitiesWithServices);

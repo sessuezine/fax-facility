@@ -41,9 +41,10 @@ export default function FacilityCard({
   const [activeTab, setActiveTab] = useState("general");
   const [departments, setDepartments] = useState<FacilityDepartmentWithType[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [relatedFacilities, setRelatedFacilities] = useState<{ id: string; name: string; city: string | null }[]>([]);
   const [loading, setLoading] = useState(false);
 
-  // Fetch departments and contacts when expanded
+  // Fetch departments, contacts, and related facilities when expanded
   useEffect(() => {
     if (!isExpanded) return;
 
@@ -66,15 +67,28 @@ export default function FacilityCard({
           .select("*")
           .eq("facility_id", facility.id);
 
+        // Fetch related facilities (same organization)
+        let relatedData: { id: string; name: string; city: string | null }[] = [];
+        if (facility.organization) {
+          const { data } = await supabase
+            .from("facilities")
+            .select("id, name, city")
+            .eq("organization", facility.organization)
+            .neq("id", facility.id)
+            .order("city");
+          relatedData = data || [];
+        }
+
         setDepartments(deptData || []);
         setContacts(contactData || []);
+        setRelatedFacilities(relatedData);
       } finally {
         setLoading(false);
       }
     }
 
     fetchDetails();
-  }, [isExpanded, facility.id]);
+  }, [isExpanded, facility.id, facility.organization]);
 
   const handleCardClick = () => {
     onSelect();
@@ -94,17 +108,28 @@ export default function FacilityCard({
         isActive ? "ring-2 ring-blue-600 shadow-md" : "hover:shadow-md hover:ring-gray-200",
       ].join(" ")}
     >
-      {/* Back button when in focus mode */}
+      {/* Back button and Edit link when in focus mode */}
       {showBackButton && isExpanded && (
-        <button
-          onClick={onClose}
-          className="w-full flex items-center gap-2 px-4 py-3 text-sm text-blue-600 hover:bg-blue-50 border-b border-gray-100 transition-colors"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-          </svg>
-          Back to list
-        </button>
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+          <button
+            onClick={onClose}
+            className="flex items-center gap-2 text-sm text-blue-600 hover:text-blue-800 transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
+            Back to list
+          </button>
+          <a
+            href={`/admin/edit/${facility.id}?key=${process.env.NEXT_PUBLIC_ADMIN_KEY}`}
+            className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+            Edit
+          </a>
+        </div>
       )}
 
       {/* Card Header - Always visible */}
@@ -203,7 +228,7 @@ export default function FacilityCard({
             {loading ? (
               <div className="text-sm text-gray-500 text-center py-4">Loading...</div>
             ) : activeTab === "general" ? (
-              <GeneralTab facility={facility} />
+              <GeneralTab facility={facility} relatedFacilities={relatedFacilities} />
             ) : (
               <DepartmentTab
                 department={departments.find((d) => d.id === activeTab)!}
@@ -218,7 +243,13 @@ export default function FacilityCard({
 }
 
 // General Tab Component
-function GeneralTab({ facility }: { facility: FacilityWithDistance }) {
+function GeneralTab({ 
+  facility, 
+  relatedFacilities 
+}: { 
+  facility: FacilityWithDistance;
+  relatedFacilities: { id: string; name: string; city: string | null }[];
+}) {
   return (
     <div className="space-y-3 text-sm">
       {facility.organization && (
@@ -270,10 +301,20 @@ function GeneralTab({ facility }: { facility: FacilityWithDistance }) {
                     : "bg-green-50 text-green-700",
                 ].join(" ")}
               >
-                {service.name}
+                {service.name}{service.notes ? "*" : ""}
               </span>
             ))}
           </div>
+          {/* Show notes separately at bottom */}
+          {facility.services.some(s => s.notes) && (
+            <div className="mt-2 space-y-1">
+              {facility.services.filter(s => s.notes).map((service) => (
+                <div key={service.id} className="text-xs text-amber-700">
+                  *{service.name}: {service.notes}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -281,6 +322,28 @@ function GeneralTab({ facility }: { facility: FacilityWithDistance }) {
         <div>
           <div className="text-gray-500 text-xs">Notes</div>
           <div className="text-gray-700">{facility.notes}</div>
+        </div>
+      )}
+
+      {/* Related Facilities */}
+      {relatedFacilities.length > 0 && (
+        <div>
+          <div className="text-gray-500 text-xs mb-1">
+            Other {facility.organization} Locations
+          </div>
+          <div className="space-y-1">
+            {relatedFacilities.map((related) => (
+              <div 
+                key={related.id}
+                className="text-sm text-blue-600 hover:text-blue-800"
+              >
+                {related.name}
+                {related.city && (
+                  <span className="text-gray-500 text-xs ml-1">({related.city})</span>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

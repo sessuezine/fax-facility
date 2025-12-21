@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/app/lib/supabaseClient";
 import type { ServiceType, DepartmentType } from "@/app/lib/database.types";
+import FacilityAddressInput, { ParsedAddress } from "@/components/FacilityAddressInput";
 
 const ADMIN_KEY = process.env.NEXT_PUBLIC_ADMIN_KEY;
 
@@ -34,11 +35,13 @@ export default function AddFacilityPage() {
     city: "",
     state: "CA",
     zip: "",
+    lat: null as number | null,
+    lng: null as number | null,
     general_phone: "",
     general_fax: "",
     notes: "",
   });
-  const [selectedServices, setSelectedServices] = useState<string[]>([]);
+  const [selectedServices, setSelectedServices] = useState<{ service_type_id: string; notes: string }[]>([]);
   const [departments, setDepartments] = useState<DepartmentEntry[]>([]);
 
   // Check authorization
@@ -67,12 +70,40 @@ export default function AddFacilityPage() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  const handleAddressSelect = (parsed: ParsedAddress) => {
+    setForm({
+      ...form,
+      address: parsed.street,
+      city: parsed.city,
+      state: parsed.state,
+      zip: parsed.zip,
+      lat: parsed.lat,
+      lng: parsed.lng,
+    });
+  };
+
   const toggleService = (serviceId: string) => {
+    setSelectedServices((prev) => {
+      const exists = prev.find(s => s.service_type_id === serviceId);
+      if (exists) {
+        return prev.filter(s => s.service_type_id !== serviceId);
+      }
+      return [...prev, { service_type_id: serviceId, notes: "" }];
+    });
+  };
+
+  const updateServiceNotes = (serviceId: string, notes: string) => {
     setSelectedServices((prev) =>
-      prev.includes(serviceId)
-        ? prev.filter((id) => id !== serviceId)
-        : [...prev, serviceId]
+      prev.map(s => s.service_type_id === serviceId ? { ...s, notes } : s)
     );
+  };
+
+  const isServiceSelected = (serviceId: string) => {
+    return selectedServices.some(s => s.service_type_id === serviceId);
+  };
+
+  const getServiceNotes = (serviceId: string) => {
+    return selectedServices.find(s => s.service_type_id === serviceId)?.notes || "";
   };
 
   // Department management
@@ -118,6 +149,8 @@ export default function AddFacilityPage() {
           city: form.city || null,
           state: form.state || null,
           zip: form.zip || null,
+          lat: form.lat,
+          lng: form.lng,
           general_phone: form.general_phone || null,
           general_fax: form.general_fax || null,
           notes: form.notes || null,
@@ -129,9 +162,10 @@ export default function AddFacilityPage() {
 
       // Insert services if any selected
       if (selectedServices.length > 0 && facility) {
-        const serviceInserts = selectedServices.map((serviceId) => ({
+        const serviceInserts = selectedServices.map((service) => ({
           facility_id: facility.id,
-          service_type_id: serviceId,
+          service_type_id: service.service_type_id,
+          notes: service.notes || null,
         }));
 
         const { error: servicesError } = await supabase
@@ -171,6 +205,8 @@ export default function AddFacilityPage() {
         city: "",
         state: "CA",
         zip: "",
+        lat: null,
+        lng: null,
         general_phone: "",
         general_fax: "",
         notes: "",
@@ -223,10 +259,7 @@ export default function AddFacilityPage() {
             onClick={() => router.push("/")}
             className="text-blue-600 hover:text-blue-800 text-sm flex items-center gap-1"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-            Back to Home
+            👈 Back to Home
           </button>
         </div>
 
@@ -278,6 +311,10 @@ export default function AddFacilityPage() {
             <div className="space-y-4">
               <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Address</h2>
               
+              {/* Google Places Autocomplete */}
+              <FacilityAddressInput onAddressSelect={handleAddressSelect} />
+
+              {/* Manual fields (auto-filled by autocomplete or editable) */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Street Address
@@ -333,6 +370,16 @@ export default function AddFacilityPage() {
                   />
                 </div>
               </div>
+
+              {/* Coordinates indicator */}
+              {form.lat && form.lng && (
+                <div className="text-xs text-green-600 flex items-center gap-1">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                  Coordinates captured: {form.lat.toFixed(4)}, {form.lng.toFixed(4)}
+                </div>
+              )}
             </div>
 
             {/* Contact Info */}
@@ -372,6 +419,7 @@ export default function AddFacilityPage() {
             {/* Services */}
             <div className="space-y-4">
               <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Services Offered</h2>
+              <p className="text-sm text-gray-500">Click to add services, then add notes for restrictions or special requirements</p>
               
               <div className="flex flex-wrap gap-2">
                 {services.map((service) => (
@@ -380,18 +428,58 @@ export default function AddFacilityPage() {
                     type="button"
                     onClick={() => toggleService(service.id)}
                     className={[
-                      "px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
-                      selectedServices.includes(service.id)
+                      "px-3 py-1.5 rounded-lg text-sm font-medium transition-colors cursor-pointer",
+                      isServiceSelected(service.id)
                         ? service.category === "imaging"
                           ? "bg-blue-600 text-white"
                           : "bg-green-600 text-white"
                         : "bg-gray-100 text-gray-700 hover:bg-gray-200",
                     ].join(" ")}
                   >
+                    {isServiceSelected(service.id) ? "✓ " : "+ "}
                     {service.name}
                   </button>
                 ))}
               </div>
+
+              {/* Notes for selected services */}
+              {selectedServices.length > 0 && (
+                <div className="space-y-3 mt-4">
+                  {selectedServices.map((selectedService) => {
+                    const service = services.find(s => s.id === selectedService.service_type_id);
+                    if (!service) return null;
+                    return (
+                      <div 
+                        key={selectedService.service_type_id}
+                        className="p-3 bg-gray-50 rounded-lg border border-gray-200"
+                      >
+                        <div className="flex items-center justify-between mb-2">
+                          <span className={[
+                            "text-sm font-medium",
+                            service.category === "imaging" ? "text-blue-700" : "text-green-700"
+                          ].join(" ")}>
+                            {service.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleService(service.id)}
+                            className="text-red-500 hover:text-red-700 text-xs"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={selectedService.notes}
+                          onChange={(e) => updateServiceNotes(service.id, e.target.value)}
+                          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                          placeholder="e.g., Won't do US limited for abd pain dx, requires specific ICD-10"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Departments */}
@@ -413,7 +501,7 @@ export default function AddFacilityPage() {
                         "px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
                         isAdded
                           ? "bg-purple-600 text-white cursor-default"
-                          : "bg-gray-100 text-gray-700 hover:bg-gray-200",
+                          : "bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer",
                       ].join(" ")}
                     >
                       {isAdded ? "✓ " : "+ "}

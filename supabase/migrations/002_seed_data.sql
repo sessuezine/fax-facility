@@ -8,7 +8,7 @@ INSERT INTO department_types (name, code, description, sort_order) VALUES
   ('General Scheduling', 'general_scheduling', 'General appointment scheduling', 1),
   ('Radiology Scheduling', 'radiology_scheduling', 'Schedule imaging appointments', 2),
   ('Lab Scheduling', 'lab_scheduling', 'Schedule laboratory appointments', 3),
-  ('Imaging Library', 'imaging_library', 'Request copies of past imaging studies', 4),
+  ('Film Library', 'film_library', 'Request copies of past imaging studies', 4),
   ('Medical Records', 'medical_records', 'Request medical records', 5),
   ('Pathology', 'pathology', 'Pathology department for specimen reports', 6);
 
@@ -101,7 +101,7 @@ SELECT
   dt.id,
   '559-384-5980',
   '559-384-5981'
-FROM department_types dt WHERE dt.code = 'imaging_library';
+FROM department_types dt WHERE dt.code = 'film_library';
 
 INSERT INTO facility_departments (facility_id, department_type_id, phone, fax)
 SELECT 
@@ -126,7 +126,7 @@ SELECT
   dt.id,
   '650-555-9890',
   '650-555-9891'
-FROM department_types dt WHERE dt.code = 'imaging_library';
+FROM department_types dt WHERE dt.code = 'film_library';
 
 -- ============================================
 -- FACILITY SERVICES

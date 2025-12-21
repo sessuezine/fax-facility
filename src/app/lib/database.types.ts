@@ -279,7 +279,12 @@ export type FacilityDepartmentWithType = FacilityDepartment & {
   contacts?: Contact[];
 };
 
+// Service with notes for facility view
+export type ServiceWithNotes = Pick<ServiceType, 'id' | 'name' | 'code' | 'category'> & {
+  notes: string | null;
+};
+
 // Facility with services for list view
 export type FacilityWithServices = Facility & {
-  services: Pick<ServiceType, 'id' | 'name' | 'code' | 'category'>[];
+  services: ServiceWithNotes[];
 };
