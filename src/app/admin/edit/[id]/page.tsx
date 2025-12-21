@@ -5,11 +5,10 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { supabase } from "@/app/lib/supabaseClient";
 import type { ServiceType, DepartmentType, Facility, FacilityService, FacilityDepartment } from "@/app/lib/database.types";
 import FacilityAddressInput, { ParsedAddress } from "@/components/FacilityAddressInput";
+import { checkAdminAuth, authenticateAdmin } from "@/app/lib/adminAuth";
 
 // Prevent static generation - this page requires runtime data
 export const dynamic = 'force-dynamic';
-
-const ADMIN_KEY = process.env.NEXT_PUBLIC_ADMIN_KEY;
 
 type ContactEntry = {
   id?: string; // existing contact id
@@ -38,9 +37,12 @@ function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }
   const { id } = use(params);
   const searchParams = useSearchParams();
   const router = useRouter();
-  const key = searchParams.get("key");
+  const key = searchParams.get("key"); // For initial login
 
   const [authorized, setAuthorized] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [adminKey, setAdminKey] = useState("");
+  const [authError, setAuthError] = useState<string | null>(null);
   const [services, setServices] = useState<ServiceType[]>([]);
   const [departmentTypes, setDepartmentTypes] = useState<DepartmentType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,12 +98,38 @@ function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }
   const [selectedServices, setSelectedServices] = useState<ServiceEntry[]>([]);
   const [departments, setDepartments] = useState<DepartmentEntry[]>([]);
 
-  // Check authorization
+  // Check if already authenticated
   useEffect(() => {
-    if (key && key === ADMIN_KEY) {
-      setAuthorized(true);
+    async function checkAuth() {
+      const isAuth = await checkAdminAuth();
+      if (isAuth) {
+        setAuthorized(true);
+      } else if (key) {
+        // Try to authenticate with key from URL
+        const success = await authenticateAdmin(key);
+        if (success) {
+          setAuthorized(true);
+        } else {
+          setAuthError("Invalid admin key");
+        }
+      }
+      setCheckingAuth(false);
     }
+    checkAuth();
   }, [key]);
+
+  // Handle login form submission
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    const success = await authenticateAdmin(adminKey);
+    if (success) {
+      setAuthorized(true);
+      setAdminKey("");
+    } else {
+      setAuthError("Invalid admin key");
+    }
+  };
 
   // Fetch facility data and options
   useEffect(() => {
@@ -443,13 +471,60 @@ function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }
     }
   };
 
-  // Not authorized
+  // Check authorization or show login
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-gray-500">Checking authentication...</div>
+      </div>
+    );
+  }
+
   if (!authorized) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
-          <p className="text-gray-600">You need a valid admin key to access this page.</p>
+        <div className="max-w-md w-full px-4">
+          <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-100 p-6">
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">Admin Login</h1>
+            <p className="text-gray-600 mb-6">Enter your admin key to access this page.</p>
+            
+            {authError && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Admin Key
+                </label>
+                <input
+                  type="password"
+                  value={adminKey}
+                  onChange={(e) => setAdminKey(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
+                  placeholder="Enter admin key"
+                  autoFocus
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2 px-4 rounded-lg font-medium bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              >
+                Login
+              </button>
+            </form>
+
+            <div className="mt-4 text-center">
+              <button
+                onClick={() => router.push("/")}
+                className="text-sm text-gray-500 hover:text-gray-700"
+              >
+                ← Back to Home
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     );
