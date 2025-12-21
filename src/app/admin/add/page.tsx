@@ -223,7 +223,7 @@ export default function AddFacilityPage() {
           website: form.website || null,
           hours: Object.values(hours).some(h => h !== null) ? hours : null,
           notes: form.notes || null,
-        })
+        } as never)
         .select()
         .single();
 
@@ -239,7 +239,7 @@ export default function AddFacilityPage() {
 
         const { error: servicesError } = await supabase
           .from("facility_services")
-          .insert(serviceInserts);
+          .insert(serviceInserts as never);
 
         if (servicesError) throw servicesError;
       }
@@ -259,7 +259,7 @@ export default function AddFacilityPage() {
               phone: dept.phone || null,
               fax: dept.fax || null,
               notes: dept.notes || null,
-            })
+            } as never)
             .select()
             .single();
 
@@ -282,7 +282,7 @@ export default function AddFacilityPage() {
             if (contactInserts.length > 0) {
               const { error: contactError } = await supabase
                 .from("contacts")
-                .insert(contactInserts);
+                .insert(contactInserts as never);
 
               if (contactError) throw contactError;
             }
