@@ -228,11 +228,12 @@ export default function AddFacilityPage() {
         .single();
 
       if (facilityError) throw facilityError;
+      if (!facility || !('id' in facility)) throw new Error("Failed to create facility");
 
       // Insert services if any selected
       if (selectedServices.length > 0 && facility) {
         const serviceInserts = selectedServices.map((service) => ({
-          facility_id: facility.id,
+          facility_id: (facility as { id: string }).id,
           service_type_id: service.service_type_id,
           notes: service.notes || null,
         }));
@@ -251,26 +252,27 @@ export default function AddFacilityPage() {
           if (!dept.phone && !dept.fax && dept.contacts.length === 0) continue;
 
           // Insert department and get ID back
-          const { data: insertedDept, error: deptError } = await supabase
+          const deptResult = await supabase
             .from("facility_departments")
             .insert({
-              facility_id: facility.id,
+              facility_id: (facility as { id: string }).id,
               department_type_id: dept.department_type_id,
               phone: dept.phone || null,
               fax: dept.fax || null,
               notes: dept.notes || null,
             } as never)
             .select()
-            .single();
+            .single() as { data: { id: string } | null; error: Error | null };
 
-          if (deptError) throw deptError;
+          if (deptResult.error) throw deptResult.error;
+          const insertedDept = deptResult.data;
 
           // Insert contacts for this department
           if (insertedDept && dept.contacts.length > 0) {
             const contactInserts = dept.contacts
               .filter(c => c.name) // Only insert contacts with a name
               .map(c => ({
-                facility_id: facility.id,
+                facility_id: (facility as { id: string }).id,
                 facility_department_id: insertedDept.id,
                 name: c.name,
                 role: c.role || null,
