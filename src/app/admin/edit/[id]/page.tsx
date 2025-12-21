@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { supabase } from "@/app/lib/supabaseClient";
@@ -35,7 +35,7 @@ type ServiceEntry = {
   notes: string;
 };
 
-export default function EditFacilityPage({ params }: { params: Promise<{ id: string }> }) {
+function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -1010,6 +1010,18 @@ export default function EditFacilityPage({ params }: { params: Promise<{ id: str
       </div>
     </div>
     </GoogleMapsProvider>
+  );
+}
+
+export default function EditFacilityPage({ params }: { params: Promise<{ id: string }> }) {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-gray-500">Loading...</div>
+      </div>
+    }>
+      <EditFacilityPageContent params={params} />
+    </Suspense>
   );
 }
 

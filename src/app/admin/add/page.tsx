@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { supabase } from "@/app/lib/supabaseClient";
@@ -28,7 +28,7 @@ type DepartmentEntry = {
   contacts: ContactEntry[];
 };
 
-export default function AddFacilityPage() {
+function AddFacilityPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const key = searchParams.get("key");
@@ -863,6 +863,18 @@ export default function AddFacilityPage() {
       </div>
     </div>
     </GoogleMapsProvider>
+  );
+}
+
+export default function AddFacilityPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-gray-500">Loading...</div>
+      </div>
+    }>
+      <AddFacilityPageContent />
+    </Suspense>
   );
 }
 
