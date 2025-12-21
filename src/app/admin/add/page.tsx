@@ -207,7 +207,7 @@ export default function AddFacilityPage() {
 
     try {
       // Insert facility
-      const { data: facility, error: facilityError } = await supabase
+      const facilityResult = await supabase
         .from("facilities")
         .insert({
           name: form.name,
@@ -225,15 +225,17 @@ export default function AddFacilityPage() {
           notes: form.notes || null,
         } as never)
         .select()
-        .single();
+        .single() as { data: { id: string } | null; error: Error | null };
 
-      if (facilityError) throw facilityError;
-      if (!facility || !('id' in facility)) throw new Error("Failed to create facility");
+      if (facilityResult.error) throw facilityResult.error;
+      if (!facilityResult.data) throw new Error("Failed to create facility");
+      
+      const facility = facilityResult.data;
 
       // Insert services if any selected
-      if (selectedServices.length > 0 && facility) {
+      if (selectedServices.length > 0) {
         const serviceInserts = selectedServices.map((service) => ({
-          facility_id: (facility as { id: string }).id,
+          facility_id: facility.id,
           service_type_id: service.service_type_id,
           notes: service.notes || null,
         }));
@@ -255,7 +257,7 @@ export default function AddFacilityPage() {
           const deptResult = await supabase
             .from("facility_departments")
             .insert({
-              facility_id: (facility as { id: string }).id,
+              facility_id: facility.id,
               department_type_id: dept.department_type_id,
               phone: dept.phone || null,
               fax: dept.fax || null,
@@ -272,7 +274,7 @@ export default function AddFacilityPage() {
             const contactInserts = dept.contacts
               .filter(c => c.name) // Only insert contacts with a name
               .map(c => ({
-                facility_id: (facility as { id: string }).id,
+                facility_id: facility.id,
                 facility_department_id: insertedDept.id,
                 name: c.name,
                 role: c.role || null,
