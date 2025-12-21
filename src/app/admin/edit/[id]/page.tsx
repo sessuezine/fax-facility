@@ -1,8 +1,7 @@
 "use client";
 
-import { useState, useEffect, use, Suspense } from "react";
+import { useState, useEffect, use, Suspense, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { supabase } from "@/app/lib/supabaseClient";
 import type { ServiceType, DepartmentType, Facility, FacilityService, FacilityDepartment } from "@/app/lib/database.types";
 import FacilityAddressInput, { ParsedAddress } from "@/components/FacilityAddressInput";
@@ -208,17 +207,17 @@ function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  const handleAddressSelect = (parsed: ParsedAddress) => {
-    setForm({
-      ...form,
+  const handleAddressSelect = useCallback((parsed: ParsedAddress) => {
+    setForm((prevForm) => ({
+      ...prevForm,
       address: parsed.street,
       city: parsed.city,
       state: parsed.state,
       zip: parsed.zip,
       lat: parsed.lat,
       lng: parsed.lng,
-    });
-  };
+    }));
+  }, []);
 
   // Service management
   const toggleService = (serviceId: string) => {
@@ -479,8 +478,7 @@ function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }
   }
 
   return (
-    <GoogleMapsProvider>
-      <div className="min-h-screen bg-gray-50 py-8">
+    <div className="min-h-screen bg-gray-50 py-8">
         <div className="max-w-2xl mx-auto px-4">
           <div className="mb-6 flex items-center justify-between">
             <button
@@ -1009,7 +1007,6 @@ function EditFacilityPageContent({ params }: { params: Promise<{ id: string }> }
         </div>
       </div>
     </div>
-    </GoogleMapsProvider>
   );
 }
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
@@ -25,7 +26,9 @@ export default function RootLayout({
 
         {/* Content fills the remaining height */}
         <main className="flex-1 overflow-auto">
-          {children}
+          <GoogleMapsProvider>
+            {children}
+          </GoogleMapsProvider>
         </main>
       </body>
     </html>

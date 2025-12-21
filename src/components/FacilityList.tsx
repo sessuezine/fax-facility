@@ -17,6 +17,7 @@ export default function FacilityList({
   onPatientLocationSelect,
   onClearPatientAddress,
   onSelect,
+  patientLocation,
 }: {
   facilities: FacilityWithDistance[]; // Already filtered and sorted
   allFacilities: FacilityWithDistance[]; // All facilities for lookup
@@ -29,6 +30,7 @@ export default function FacilityList({
   onPatientLocationSelect: (location: { address: string; lat: number; lng: number }) => void;
   onClearPatientAddress: () => void;
   onSelect?: (id: string) => void;
+  patientLocation?: { lat: number; lng: number } | null;
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -108,6 +110,7 @@ export default function FacilityList({
               setActiveId(id);
               onSelect?.(id);
             }}
+            patientLocation={patientLocation}
           />
         </div>
       ) : (
@@ -127,6 +130,7 @@ export default function FacilityList({
                   onToggleExpand={() => {
                     setExpandedId(f.id);
                   }}
+                  patientLocation={patientLocation}
                 />
               </li>
             ))}

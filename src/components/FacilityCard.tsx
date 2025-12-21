@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { supabase } from "@/app/lib/supabaseClient";
 import { formatDistance } from "@/app/lib/utils";
+import { getDrivingRoute, type DrivingRoute } from "@/app/lib/directions";
 import type { FacilityDepartmentWithType, Contact } from "@/app/lib/database.types";
 import type { FacilityWithDistance } from "@/app/page";
 
@@ -38,6 +39,7 @@ type FacilityCardProps = {
   onClose?: () => void;
   showBackButton?: boolean;
   onSelectRelated?: (id: string) => void;
+  patientLocation?: { lat: number; lng: number } | null;
 };
 
 export default function FacilityCard({
@@ -49,12 +51,15 @@ export default function FacilityCard({
   onClose,
   showBackButton = false,
   onSelectRelated,
+  patientLocation,
 }: FacilityCardProps) {
   const [activeTab, setActiveTab] = useState("general");
   const [departments, setDepartments] = useState<FacilityDepartmentWithType[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [relatedFacilities, setRelatedFacilities] = useState<{ id: string; name: string; city: string | null }[]>([]);
   const [loading, setLoading] = useState(false);
+  const [drivingRoute, setDrivingRoute] = useState<DrivingRoute | null>(null);
+  const [loadingRoute, setLoadingRoute] = useState(false);
 
   // Fetch departments, contacts, and related facilities when expanded
   useEffect(() => {
@@ -102,6 +107,34 @@ export default function FacilityCard({
     fetchDetails();
   }, [isExpanded, facility.id, facility.organization]);
 
+  // Calculate driving route when expanded and patient location is available
+  useEffect(() => {
+    if (!isExpanded || !patientLocation || !facility.lat || !facility.lng) {
+      setDrivingRoute(null);
+      return;
+    }
+
+    async function calculateRoute() {
+      if (!patientLocation) return;
+      
+      setLoadingRoute(true);
+      try {
+        const route = await getDrivingRoute(
+          { lat: patientLocation.lat, lng: patientLocation.lng },
+          { lat: facility.lat!, lng: facility.lng! }
+        );
+        setDrivingRoute(route);
+      } catch (error) {
+        console.error("Error calculating route:", error);
+        setDrivingRoute(null);
+      } finally {
+        setLoadingRoute(false);
+      }
+    }
+
+    calculateRoute();
+  }, [isExpanded, patientLocation, facility.lat, facility.lng]);
+
   const handleCardClick = () => {
     onSelect();
     onToggleExpand();
@@ -134,7 +167,7 @@ export default function FacilityCard({
           </button>
           <a
             href={`/admin/edit/${facility.id}?key=${process.env.NEXT_PUBLIC_ADMIN_KEY}`}
-            className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+            className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -249,7 +282,13 @@ export default function FacilityCard({
             {loading ? (
               <div className="text-sm text-gray-500 text-center py-4">Loading...</div>
             ) : activeTab === "general" ? (
-              <GeneralTab facility={facility} relatedFacilities={relatedFacilities} onSelectRelated={onSelectRelated} />
+              <GeneralTab 
+                facility={facility} 
+                relatedFacilities={relatedFacilities} 
+                onSelectRelated={onSelectRelated}
+                drivingRoute={drivingRoute}
+                loadingRoute={loadingRoute}
+              />
             ) : (
               <DepartmentTab
                 department={departments.find((d) => d.id === activeTab)!}
@@ -268,10 +307,14 @@ function GeneralTab({
   facility, 
   relatedFacilities,
   onSelectRelated,
+  drivingRoute,
+  loadingRoute,
 }: { 
   facility: FacilityWithDistance;
   relatedFacilities: { id: string; name: string; city: string | null }[];
   onSelectRelated?: (id: string) => void;
+  drivingRoute: DrivingRoute | null;
+  loadingRoute: boolean;
 }) {
   return (
     <div className="space-y-3 text-sm">
@@ -289,6 +332,32 @@ function GeneralTab({
           {facility.city}, {facility.state} {facility.zip}
         </div>
       </div>
+
+      {/* Distance Information */}
+      {facility.distance != null && (
+        <div>
+          <div className="text-gray-500 text-xs">Distance</div>
+          <div className="font-medium">
+            <span className="text-purple-600">{formatDistance(facility.distance)}</span>
+            <span className="text-gray-400 text-xs ml-2">(straight-line)</span>
+          </div>
+        </div>
+      )}
+
+      {/* Driving Route Information */}
+      {loadingRoute ? (
+        <div>
+          <div className="text-gray-500 text-xs">Driving Route</div>
+          <div className="text-gray-400 text-xs">Calculating...</div>
+        </div>
+      ) : drivingRoute ? (
+        <div>
+          <div className="text-gray-500 text-xs">Driving Route</div>
+          <div className="font-medium text-green-600">
+            {drivingRoute.distance} • {drivingRoute.duration}
+          </div>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3">
         <div>

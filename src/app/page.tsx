@@ -2,7 +2,6 @@
 
 import Map from "@/components/Map";
 import FacilityList from "@/components/FacilityList";
-import { GoogleMapsProvider } from "@/components/GoogleMapsProvider";
 import { useState, useEffect, useMemo } from "react";
 import { supabase } from "@/app/lib/supabaseClient";
 import { calculateDistance } from "@/app/lib/utils";
@@ -279,28 +278,31 @@ export default function Home() {
   }
 
   return (
-    <GoogleMapsProvider>
-      <div className="flex h-[calc(100vh-3.5rem)]">
-        <aside className="w-[480px] min-w-[480px] p-4 border-r border-gray-100 bg-white overflow-y-auto">
-          <FacilityList 
-            facilities={filteredFacilities} 
-            allFacilities={facilitiesWithDistance}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            onSearchSubmit={handleSearchSubmit}
-            onClearSearch={handleClearSearch}
-            patientAddress={patientAddress}
-            onPatientAddressChange={setPatientAddress}
-            onPatientLocationSelect={handlePatientLocationSelect}
-            onClearPatientAddress={handleClearPatientAddress}
-            onSelect={setSelectedId} 
+    <div className="flex h-[calc(100vh-3.5rem)]">
+      <aside className="w-[480px] min-w-[480px] p-4 border-r border-gray-100 bg-white overflow-y-auto">
+        <FacilityList 
+          facilities={filteredFacilities} 
+          allFacilities={facilitiesWithDistance}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onSearchSubmit={handleSearchSubmit}
+          onClearSearch={handleClearSearch}
+          patientAddress={patientAddress}
+          onPatientAddressChange={setPatientAddress}
+          onPatientLocationSelect={handlePatientLocationSelect}
+          onClearPatientAddress={handleClearPatientAddress}
+            onSelect={setSelectedId}
+            patientLocation={patientLocation}
           />
         </aside>
 
         <section className="flex-1 h-full overflow-hidden">
-          <Map facilities={mapFacilities} selectedId={selectedId} patientLocation={patientLocation} />
-        </section>
-      </div>
-    </GoogleMapsProvider>
+          <Map 
+            facilities={mapFacilities} 
+            selectedId={selectedId} 
+            patientLocation={patientLocation}
+          />
+      </section>
+    </div>
   );
 }

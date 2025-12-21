@@ -25,7 +25,8 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-/* Make all buttons show pointer cursor */
-button:not(:disabled) {
+/* Make all buttons and links show pointer cursor */
+button:not(:disabled),
+a {
   cursor: pointer;
 }
