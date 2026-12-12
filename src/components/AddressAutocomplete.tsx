@@ -15,7 +15,7 @@ export default function AddressAutocomplete({
   onChange,
   onSelect,
   onClear,
-  placeholder = "Enter patient address...",
+  placeholder = "Search near an address...",
 }: AddressAutocompleteProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const autocompleteRef = useRef<google.maps.places.Autocomplete | null>(null);
