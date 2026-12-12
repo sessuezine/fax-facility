@@ -57,7 +57,6 @@ export default function FacilityList({
               onChange={onPatientAddressChange}
               onSelect={onPatientLocationSelect}
               onClear={onClearPatientAddress}
-              placeholder="Patient address for distance..."
             />
           </div>
           
